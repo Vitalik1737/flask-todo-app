@@ -40,7 +40,7 @@ jobs:
           docker run -d --name flask-todo-ci -p 7345:7345 -v "$PWD:/workspace" -w /workspace python:2.7 bash -c '
             python -m pip install --quiet "pip<21" "setuptools<45" "Werkzeug<1.0" "MarkupSafe<2.0" &&
             python -m pip install --quiet -r requirements.txt &&
-            python manage.py runserver -h 0.0.0.0
+            python manage.py runserver -h 0.0.0.0 -p 7345
           '
           trap "docker rm -f flask-todo-ci >/dev/null 2>&1 || true" EXIT
           for attempt in {1..30}; do
