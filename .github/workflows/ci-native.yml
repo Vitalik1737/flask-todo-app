@@ -16,33 +16,40 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 2.7
-        uses: actions/setup-python@v5
-        with:
-          python-version: "2.7"
+      - name: Check Docker
+        run: docker --version
 
-      - name: Install dependencies
+      - name: Install legacy Python dependencies
         run: |
-          python -m pip install --upgrade "pip<21" "setuptools<45"
-          python -m pip install "MarkupSafe<2.0" "Werkzeug<1.0" "SQLAlchemy<1.4"
-          python -m pip install -r requirements.txt
+          docker run --rm -v "$PWD:/workspace" -w /workspace python:2.7 bash -c '
+            python -m pip install --upgrade "pip<21" "setuptools<45"
+            python -m pip install "Werkzeug<1.0" "MarkupSafe<2.0"
+            python -m pip install -r requirements.txt
+          '
 
       - name: Initialize SQLite database
         run: |
-          python manage.py db upgrade
+          docker run --rm -v "$PWD:/workspace" -w /workspace python:2.7 bash -c '
+            python -m pip install --quiet "pip<21" "setuptools<45" "Werkzeug<1.0" "MarkupSafe<2.0"
+            python -m pip install --quiet -r requirements.txt
+            python manage.py db upgrade
+          '
 
       - name: Smoke test Flask server
         run: |
-          python manage.py runserver > flask.log 2>&1 &
-          SERVER_PID=$!
-          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
-          for attempt in {1..20}; do
+          docker run -d --name flask-todo-ci -p 7345:7345 -v "$PWD:/workspace" -w /workspace python:2.7 bash -c '
+            python -m pip install --quiet "pip<21" "setuptools<45" "Werkzeug<1.0" "MarkupSafe<2.0" &&
+            python -m pip install --quiet -r requirements.txt &&
+            python manage.py runserver -h 0.0.0.0
+          '
+          trap "docker rm -f flask-todo-ci >/dev/null 2>&1 || true" EXIT
+          for attempt in {1..30}; do
             if curl --fail --silent http://127.0.0.1:7345/ > /dev/null; then
               echo "Smoke test passed: Flask server returned HTTP 200."
               exit 0
             fi
             sleep 2
           done
-          echo "Flask server did not become ready. Server log:"
-          cat flask.log
+          echo "Flask server did not become ready. Container logs:"
+          docker logs flask-todo-ci
           exit 1
